@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f7f6f2">
+  <title>笔记助手 · 复习工作台</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <div class="workspace">
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="笔记助手首页">
+        <span class="brand-mark" aria-hidden="true"><span class="icon icon-book"></span></span>
+        <span><strong>笔记助手</strong><small>个人学习空间</small></span>
+      </a>
+      <nav class="site-nav" aria-label="工作台导航">
+        <a class="nav-link" href="#practice" aria-current="location">
+          <span class="icon icon-practice" aria-hidden="true"></span>自测练习
+        </a>
+        <a class="nav-link" href="#library">
+          <span class="icon icon-file" aria-hidden="true"></span>笔记库
+        </a>
+        <a class="nav-link" href="#history">
+          <span class="icon icon-clock" aria-hidden="true"></span>最近练习
+        </a>
+      </nav>
+      <a class="api-link" href="/docs">接口文档 <span aria-hidden="true">↗</span></a>
+    </aside>
+
+    <main id="main" tabindex="-1">
+      <div class="topbar">
+        <span>复习工作台</span>
+        <span id="connection" class="connection" data-state="checking" role="status">正在连接</span>
+      </div>
+
+      <div class="content">
+        <header class="hero">
+          <div class="hero-copy">
+            <h1>用笔记，<br>复习你学过的知识。</h1>
+            <p>从本地笔记出一道题，试着用自己的话回答。</p>
+          </div>
+        </header>
+
+        <div class="dashboard">
+          <section id="practice" class="panel practice" aria-labelledby="practice-title">
+            <header class="panel-header">
+              <div class="section-icon"><span class="icon icon-practice" aria-hidden="true"></span></div>
+              <div>
+                <h2 id="practice-title">自测练习</h2>
+                <p>选择出题方式，完成一道简答题。</p>
+              </div>
+            </header>
+
+            <form id="generate-form">
+              <fieldset class="modes">
+                <legend class="sr-only">出题方式</legend>
+                <label>
+                  <input type="radio" name="mode" value="topic" checked>
+                  <span>按主题出题</span>
+                </label>
+                <label>
+                  <input type="radio" name="mode" value="file">
+                  <span>按笔记出题</span>
+                </label>
+              </fieldset>
+              <div id="topic-fields">
+                <label class="field-label" for="topic">复习主题</label>
+                <input id="topic" type="text" placeholder="例如：Python 字典" required>
+                <div id="suggestions" class="suggestions" hidden>
+                  <span>试试这些主题</span>
+                </div>
+              </div>
+              <div id="file-fields" hidden>
+                <label class="field-label" for="filename">选择笔记</label>
+                <select id="filename" disabled required></select>
+              </div>
+              <div class="form-actions">
+                <button id="generate" class="primary" type="submit">生成题目 <span aria-hidden="true">→</span></button>
+                <p id="generation-progress" class="progress" role="status"></p>
+              </div>
+              <p id="generation-error" class="message" role="alert" hidden></p>
+            </form>
+
+            <div id="quiz" class="quiz" hidden>
+              <div class="quiz-heading">
+                <h3>本轮题目</h3>
+                <button id="quiz-source" class="chip source" type="button"></button>
+              </div>
+              <p id="question" class="preserve-lines" tabindex="-1"></p>
+              <form id="answer-form">
+                <label class="field-label" for="answer">你的作答</label>
+                <textarea id="answer" rows="4" placeholder="在这里写下你的答案…" required></textarea>
+                <div class="form-actions">
+                  <button id="submit-answer" class="primary" type="submit">提交答案 <span aria-hidden="true">→</span></button>
+                  <p id="answer-progress" class="progress" role="status"></p>
+                </div>
+                <p id="answer-error" class="message" role="alert" hidden></p>
+              </form>
+              <div id="feedback" class="feedback" tabindex="-1" hidden>
+                <h3>作答反馈</h3>
+                <p id="feedback-text" class="preserve-lines"></p>
+              </div>
+            </div>
+          </section>
+
+          <div class="side-panels">
+            <section id="library" class="panel" aria-labelledby="library-title">
+              <header class="panel-header compact">
+                <div class="section-icon"><span class="icon icon-file" aria-hidden="true"></span></div>
+                <h2 id="library-title">笔记库</h2>
+                <span id="note-count" class="quiet-count"></span>
+              </header>
+              <p id="library-status" class="muted" role="status">正在加载笔记…</p>
+              <ul id="note-list" class="note-list"></ul>
+              <button id="reload-notes" type="button" class="text-button" hidden>重新加载 <span aria-hidden="true">↻</span></button>
+            </section>
+
+            <section id="history" class="panel" aria-labelledby="history-title">
+              <header class="panel-header compact">
+                <div class="section-icon"><span class="icon icon-clock" aria-hidden="true"></span></div>
+                <h2 id="history-title">最近练习</h2>
+              </header>
+              <p id="history-status" class="muted" role="status">正在加载练习记录…</p>
+              <div id="latest-record" class="record" hidden>
+                <div class="record-meta">
+                  <span id="record-file"></span>
+                  <time id="record-date"></time>
+                </div>
+                <p id="record-question" class="record-question"></p>
+                <button id="open-record" class="text-button" type="button">查看作答与反馈 <span aria-hidden="true">↗</span></button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="details" aria-labelledby="details-title">
+    <div class="dialog-inner">
+      <header class="dialog-header">
+        <h2 id="details-title"></h2>
+        <form method="dialog"><button class="close" type="submit" aria-label="关闭" autofocus>×</button></form>
+      </header>
+      <div id="details-body" class="dialog-body" aria-live="polite"></div>
+      <footer id="details-actions" class="dialog-actions" hidden>
+        <button id="use-note" class="primary" type="button">用这篇笔记出题 <span aria-hidden="true">→</span></button>
+      </footer>
+    </div>
+  </dialog>
+</body>
+</html>
