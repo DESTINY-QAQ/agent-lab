@@ -1,118 +1,152 @@
-from fastapi import FastAPI, HTTPException
-from quiz_sessions import create_quiz_session, get_quiz_session
-from pydantic import BaseModel
+import json
+import logging
+import os
+import sqlite3
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+import quiz_sessions as sessions
+import quiz_store as store
 from note_tools import list_notes
-from quiz_service import (
-    generate_question,
-    generate_question_by_topic,
-    review_answer,
-)
+from quiz_engine import generate, grade, note_for
+from quiz_sessions import QuizError
 
-from quiz_store import load_latest_quiz_record, save_quiz_record
+WEB = Path(__file__).with_name("web")
+logger = logging.getLogger("uvicorn.error")
 
-app = FastAPI(title="笔记复习助手")
+
+@asynccontextmanager
+async def lifespan(app):
+    mode = os.getenv("QUIZ_MODE", "deepseek")
+    if mode not in ("offline", "deepseek"):
+        raise RuntimeError("QUIZ_MODE must be offline or deepseek")
+    app.state.mode = mode
+    store.initialize()
+    yield
+
+
+app = FastAPI(title="笔记复习助手", lifespan=lifespan)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+app.mount("/static", StaticFiles(directory=WEB / "assets"), name="static")
+
+
+@app.middleware("http")
+async def observe(request: Request, call_next):
+    start = time.monotonic()
+    request_id = uuid4().hex
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    response.headers["Cache-Control"] = "no-store"
+    route = request.scope.get("route")
+    logger.info(
+        "request=%s route=%s status=%s ms=%d replay=%s",
+        request_id,
+        getattr(route, "path", "-"),
+        response.status_code,
+        (time.monotonic() - start) * 1000,
+        response.headers.get("X-Quiz-Replayed", "-"),
+    )
+    return response
+
+
+@app.exception_handler(QuizError)
+async def quiz_error(request, exc):
+    headers = {"Retry-After": "2"} if exc.code in ("busy", "capacity") else {}
+    return JSONResponse(
+        {"detail": str(exc), "code": exc.code}, status_code=exc.status, headers=headers
+    )
+
+
+@app.exception_handler(sqlite3.Error)
+async def store_error(request, exc):
+    logger.error("storage failure: %s", type(exc).__name__)
+    return JSONResponse({"detail": "本地存储暂不可用，请稍后重试。"}, status_code=503)
 
 
 class QuizRequest(BaseModel):
-    filename: str
+    filename: str = Field(max_length=255)
 
 
 class QuizAnswerRequest(BaseModel):
-    quiz_id: str
-    user_answer: str
+    quiz_id: str = Field(max_length=64)
+    user_answer: str = Field(max_length=4000)
 
 
 class TopicQuizRequest(BaseModel):
-    topic: str
+    topic: str = Field(max_length=120)
 
 
-@app.get("/quiz/latest")
-def get_latest_quiz() -> dict:
-    record = load_latest_quiz_record()
-    return {"record": record}
+def required(value):
+    if not value.strip():
+        raise QuizError(400, "empty", "输入不能为空")
+    return value.strip()
 
 
-@app.post("/quiz/generate")
-def generate_quiz(request: QuizRequest) -> dict:
-    messages = []
-    result = generate_question(request.filename, messages)
-    return register_quiz_result(result, messages)
+@app.get("/", include_in_schema=False)
+def home():
+    return FileResponse(WEB / "index.html")
 
 
-@app.post("/quiz/answer")
-def answer_quiz(request: QuizAnswerRequest) -> dict:
-    quiz_id = request.quiz_id.strip()
-    session = get_quiz_session(quiz_id)
-
-    if session is None:
-        raise HTTPException(
-            status_code=404,
-            detail="题目不存在或已失效，请重新出题",
-        )
-
-    user_answer = request.user_answer.strip()
-
-    if not user_answer:
-        raise HTTPException(status_code=400, detail="答案不能为空")
-
-    result = review_answer(
-        session["filename"],
-        session["question"],
-        user_answer,
-        session["messages"],
-    )
-    result["quiz_id"] = quiz_id
-
-    if result["ok"] and not result["insufficient"]:
-        record = {
-            "quiz_id": quiz_id,
-            "filename": session["filename"],
-            "question": session["question"],
-            "user_answer": user_answer,
-            "feedback": result["answer"],
-        }
-        save_quiz_record(record)
-
-    return result
+@app.get("/health/ready")
+def ready():
+    with store.database() as db:
+        db.execute("SELECT 1 FROM sessions LIMIT 1")
+    get_notes()
+    return {"status": "ready", "mode": app.state.mode}
 
 
 @app.get("/notes")
-def get_notes() -> dict:
-    return list_notes()
+def get_notes():
+    try:
+        return {**list_notes(), "mode": app.state.mode}
+    except ValueError as exc:
+        raise QuizError(503, "library", "请检查本地笔记目录。") from exc
+
+
+@app.get("/notes/content")
+def preview(filename: str):
+    return note_for(filename)
+
+
+@app.get("/quiz/latest")
+def get_latest_quiz():
+    return {"record": store.latest()}
+
+
+@app.post("/quiz/generate")
+def generate_quiz(request: QuizRequest):
+    return generate(app.state.mode, filename=required(request.filename))
 
 
 @app.post("/quiz/generate-by-topic")
-def generate_topic_quiz(request: TopicQuizRequest) -> dict:
-    topic = request.topic.strip()
-
-    if not topic:
-        raise HTTPException(
-            status_code=400,
-            detail="主题不能为空",
-        )
-
-    messages = []
-    result = generate_question_by_topic(topic, messages)
-    return register_quiz_result(result, messages)
+def generate_topic_quiz(request: TopicQuizRequest):
+    return generate(app.state.mode, topic=required(request.topic))
 
 
-def register_quiz_result(result: dict, messages: list[dict]) -> dict:
-    if not result["ok"] or result["insufficient"]:
-        return result
-
-    read_files = result["read_files"]
-
-    if len(read_files) != 1:
-        raise HTTPException(
-            status_code=500,
-            detail="出题结果没有唯一的笔记来源",
-        )
-
-    quiz_id = create_quiz_session(
-        read_files[0],
-        result["answer"],
-        messages,
-    )
-
-    result["quiz_id"] = quiz_id
-    return result
+@app.post("/quiz/answer")
+def answer_quiz(request: QuizAnswerRequest):
+    quiz_id, answer = required(request.quiz_id), required(request.user_answer)
+    session = sessions.claim(quiz_id, answer)
+    if session["response"]:
+        return JSONResponse(json.loads(session["response"]), headers={"X-Quiz-Replayed": "true"})
+    committed = False
+    try:
+        if session["mode"] != app.state.mode:
+            raise QuizError(409, "mode_changed", "服务模式已经切换，请重新出题。")
+        result = grade(session, answer)
+        result["quiz_id"] = quiz_id
+        if not result["insufficient"]:
+            sessions.complete(session, answer, result)
+            committed = True
+        return JSONResponse(result, headers={"X-Quiz-Replayed": "false"})
+    finally:
+        if not committed:
+            sessions.release(session)

@@ -51,7 +51,7 @@
               <div class="section-icon"><span class="icon icon-practice" aria-hidden="true"></span></div>
               <div>
                 <h2 id="practice-title">自测练习</h2>
-                <p>选择出题方式，完成一道简答题。</p>
+                <p><span id="mode-label">正在读取出题方式…</span></p>
               </div>
             </header>
 
@@ -69,7 +69,7 @@
               </fieldset>
               <div id="topic-fields">
                 <label class="field-label" for="topic">复习主题</label>
-                <input id="topic" type="text" placeholder="例如：Python 字典" required>
+                <input id="topic" maxlength="120" type="text" placeholder="例如：Python 字典" required>
                 <div id="suggestions" class="suggestions" hidden>
                   <span>试试这些主题</span>
                 </div>
@@ -93,7 +93,7 @@
               <p id="question" class="preserve-lines" tabindex="-1"></p>
               <form id="answer-form">
                 <label class="field-label" for="answer">你的作答</label>
-                <textarea id="answer" rows="4" placeholder="在这里写下你的答案…" required></textarea>
+                <textarea id="answer" maxlength="4000" rows="4" placeholder="在这里写下你的答案…" required></textarea>
                 <div class="form-actions">
                   <button id="submit-answer" class="primary" type="submit">提交答案 <span aria-hidden="true">→</span></button>
                   <p id="answer-progress" class="progress" role="status"></p>
@@ -103,6 +103,7 @@
               <div id="feedback" class="feedback" tabindex="-1" hidden>
                 <h3>作答反馈</h3>
                 <p id="feedback-text" class="preserve-lines"></p>
+                <p id="evidence" class="preserve-lines"></p>
               </div>
             </div>
           </section>

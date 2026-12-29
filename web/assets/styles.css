@@ -243,3 +243,8 @@ dialog::backdrop { background: #28292360; }
   .hero p { font-size: 12px; margin-top: 11px; }
   .dashboard { grid-template-columns: minmax(0, 1fr); margin-top: 15px; }
 }
+
+#evidence {
+  margin-top: 12px; padding: 8px 12px; border-left: 3px solid #87936f;
+  background: #ffffff80; color: #424c37; overflow-wrap: anywhere;
+}

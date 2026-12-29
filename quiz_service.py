@@ -1,8 +1,11 @@
 from tool_call_demo import run_agent
 
+
 def generate_question_by_topic(
     topic: str,
     messages: list[dict],
+    *,
+    evidence=None,
 ) -> dict:
     topic = topic.strip()
 
@@ -19,7 +22,7 @@ def generate_question_by_topic(
         "搜索无匹配不能据此断言不存在相关主题的笔记。"
     )
 
-    return run_agent(task, messages)
+    return run_agent(task, messages, evidence=evidence)
 
 
 def generate_question(filename: str, messages: list[dict]) -> dict:

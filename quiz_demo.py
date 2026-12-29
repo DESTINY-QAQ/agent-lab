@@ -1,5 +1,6 @@
-from quiz_store import save_quiz_record
 from quiz_service import generate_question, review_answer
+from quiz_store import save_quiz_record
+
 
 def main() -> None:
     filename = input("请输入用于出题的笔记文件名：").strip()
@@ -13,6 +14,7 @@ def main() -> None:
     if not result["ok"]:
         print("本次出题失败：", result["error"])
         return
+    print(result["answer"])
     if result["insufficient"]:
         return
 
@@ -32,7 +34,8 @@ def main() -> None:
     if not feedback_result["ok"]:
         print("本次反馈生成失败：", feedback_result["error"])
         return
-        
+
+    print(feedback_result["answer"])
     if feedback_result["insufficient"]:
         return
 
@@ -45,6 +48,7 @@ def main() -> None:
 
     save_quiz_record(record)
     print("本次练习已保存")
+
 
 if __name__ == "__main__":
     main()

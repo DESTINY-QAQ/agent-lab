@@ -32,6 +32,7 @@ async function request(path, body) {
     const detail = typeof data?.detail === "string" ? data.detail : null;
     const error = new Error(detail || `请求失败（HTTP ${response.status}），请稍后重试。`);
     error.status = response.status;
+    error.code = data?.code;
     throw error;
   }
   return data;
@@ -130,6 +131,11 @@ async function loadNotes() {
   try {
     const data = await request("/notes");
     filenames = data.filenames;
+    const offline = data.mode === "offline";
+    byId("mode-label").textContent = offline
+      ? "离线填空 · 按原文核对，不调用模型"
+      : "AI 简答 · 相关笔记和作答将发送给 DeepSeek";
+    byId("generate").textContent = offline ? "生成填空题 →" : "生成简答题 →";
     setConnection(true);
     renderNotes();
   } catch (error) {
@@ -193,6 +199,10 @@ async function openNote(name) {
   }
 }
 
+function evidenceText(item) {
+  return item ? `原文 · 第 ${item.line} 行\n${item.quote}` : "";
+}
+
 function openLatestRecord() {
   if (!latestRecord) return;
   openDetails("最近一次练习");
@@ -201,6 +211,7 @@ function openLatestRecord() {
     ["题目", questionText(latestRecord.question)],
     ["你的作答", latestRecord.user_answer],
     ["作答反馈", latestRecord.feedback],
+    ["核对依据", evidenceText(latestRecord.evidence)],
   ]) {
     dialogBody.append(createText("h3", title), createText("p", text, "preserve-lines"));
   }
@@ -232,6 +243,31 @@ function resultError(result) {
   return "";
 }
 
+// A refresh or lost response should not require another generation request.
+const draftKey = "agent-lab.quiz.v1";
+function saveDraft() {
+  try {
+    if (!quiz || quiz.completed || quiz.expired) sessionStorage.removeItem(draftKey);
+    else sessionStorage.setItem(draftKey, JSON.stringify({ ...quiz, draft: byId("answer").value }));
+  } catch { /* Storage can be disabled in private windows. */ }
+}
+
+function showQuestion(item) {
+  quiz = { id: item.id, source: item.source, text: item.text, completed: false, expired: false };
+  byId("question").textContent = quiz.text;
+  byId("quiz-source").textContent = quiz.source;
+  byId("answer").value = item.draft || "";
+  setStatus("answer-error");
+  byId("feedback").hidden = true;
+  byId("quiz").hidden = false;
+}
+
+byId("answer").addEventListener("input", saveDraft);
+try {
+  const saved = JSON.parse(sessionStorage.getItem(draftKey));
+  if (saved?.id && saved.source && saved.text) showQuestion(saved);
+} catch { /* An unreadable draft must not block a new quiz. */ }
+
 generateForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (busy) return;
@@ -254,13 +290,8 @@ generateForm.addEventListener("submit", async (event) => {
     if (!result.quiz_id || !result.read_files?.[0] || !result.answer?.trim()) {
       throw new Error("本次出题结果不完整，请重新出题。");
     }
-    quiz = { id: result.quiz_id, source: result.read_files[0], completed: false, expired: false };
-    byId("question").textContent = questionText(result.answer);
-    byId("quiz-source").textContent = quiz.source;
-    answerForm.reset();
-    setStatus("answer-error");
-    byId("feedback").hidden = true;
-    byId("quiz").hidden = false;
+    showQuestion({ id: result.quiz_id, source: result.read_files[0], text: questionText(result.answer) });
+    saveDraft();
     generated = true;
   } catch (error) {
     setStatus("generation-error", error.message);
@@ -285,12 +316,17 @@ answerForm.addEventListener("submit", async (event) => {
     const error = resultError(result);
     if (error) throw new Error(error);
     quiz.completed = true;
+    saveDraft();
+    byId("evidence").textContent = evidenceText(result.evidence);
     byId("feedback-text").textContent = result.answer;
     byId("feedback").hidden = false;
     byId("feedback").focus();
     void loadLatestRecord();
   } catch (error) {
-    if (error.status === 404) quiz.expired = true;
+    if (error.status === 404 || ["changed", "completed", "mode_changed"].includes(error.code)) {
+      quiz.expired = true;
+      saveDraft();
+    }
     setStatus("answer-error", error.message);
   } finally {
     setBusy(answerForm, false);

@@ -1,80 +1,76 @@
-# agent-lab：本地笔记 Agent
+# Agent Lab · 可核对原文的笔记自测助手
 
-使用 Python 和 Requests 手写模型与工具循环的学习项目。支持笔记目录发现、关键词检索、正文读取、多轮对话、笔记自测、HTTP 服务和可复查的固定用例评估。
+把本地 Markdown 和 TXT 笔记变成自测题。按主题检索或指定文件，提交后可对照原文行号检查反馈。网页支持刷新恢复草稿，服务重启后题目仍可提交。适合一台电脑上的个人笔记库。
 
-## 当前阶段
+[工程案例、故障复现与演示脚本](docs/reliable-quiz.md) · [服务入口](api.py) · [验收测试](test_quiz_api.py)
 
-截至 2026-10-29，已跑通本地笔记问答、按文件或主题出题、作答点评、练习记录保存，以及基于题目编号的 HTTP 自测流程。最近保存的固定用例综合结果为 **5/5**。
+## 三分钟跑通自测
 
-评估范围为两份示例笔记、五条固定用例。工具与文件条件由程序检查，回答内容由人工审核；该结果对应本次记录。
-
-## 启动程序
-
-当前项目路径为 `D:\Dev\projects\agent-lab`，已有 `.venv` 使用现有 Conda base 的 Python 3.12.14 创建。依赖清单见 `requirements.txt`。
-
-在 PowerShell 中执行：
+使用 Python 3.12，在仓库根目录执行。Windows PowerShell 首次安装后，以后可直接双击 `start-offline.cmd`。
 
 ```powershell
-Set-Location 'D:\Dev\projects\agent-lab'
-.\.venv\Scripts\python.exe .\tool_call_demo.py
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\start-offline.cmd
 ```
 
-程序持续接收任务，支持：
+macOS 或 Linux 使用以下命令。
 
-- `exit`：退出程序。
-- `/clear`：同时清空内存对话和 `conversation_history.json` 存档。
-- 空输入：提示重新输入。
-
-示例任务：
-
-```text
-请先搜索关键词“字典”，收到搜索结果后读取匹配的笔记正文，再根据正文用一句话解释字典的作用，并标注来源。
+```bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt
+QUIZ_MODE=offline .venv/bin/python -m uvicorn api:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-### HTTP 自测
+打开 <http://127.0.0.1:8000/>，点击「Python 字典」，生成填空题，输入「键值对」。刷新后继续提交，展开最近练习核对第 2 行。自有笔记放在 `notes/` 顶层，使用 UTF-8，单篇最多 16000 字符。离线填空优先使用正文，按字面核对，英文忽略大小写。按主题时，空格分开的词都需要在同一篇笔记中出现。
 
-在项目目录的一个终端启动服务：
+## 两种运行方式
+
+| HTTP 服务模式 | 适合任务 | 数据流向 |
+|---|---|---|
+| `QUIZ_MODE=offline` | 本地练习、演示与回归测试 | 原文填空，无模型请求 |
+| `QUIZ_MODE=deepseek`（直接启动 API 的默认值） | 简答题、自然语言反馈 | 主题、搜索片段、选中笔记和作答按任务发给 DeepSeek |
+
+要体验 AI 功能，先通过环境变量配置 `DEEPSEEK_API_KEY`，停止原服务，在 PowerShell 执行以下命令。只使用允许外发的资料。仅运行服务可单独安装 `requirements.txt`。
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn api:app --host 127.0.0.1 --port 8000 --reload
+$env:QUIZ_MODE = 'deepseek'
+.\.venv\Scripts\python.exe -m uvicorn api:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-保持服务运行，在另一个项目终端启动客户端：
+已知笔记时，程序直接读取正文，出题、评阅各一次模型请求。按主题时允许 Agent 分轮搜索、读取命中的文件、生成题目，最多三次请求。服务检查引用是否为该文件的完整一行。引用真实仍需人工核对结论是否正确。若模型失败，界面会明确提示重试，保持原有模式。
+
+## 验收
+
+在另一个 PowerShell 窗口执行。测试自动使用临时数据库和模拟模型响应，进程重启试验使用真实 HTTP 和离线引擎。
 
 ```powershell
-.\.venv\Scripts\python.exe -B .\quiz_http_client.py
+.\.venv\Scripts\python.exe -m unittest discover -v
+.\.venv\Scripts\python.exe verify_restart.py
 ```
 
-客户端支持按笔记文件或主题出题。接口文档为 <http://127.0.0.1:8000/docs>。
+进程试验预期输出为 `restart=ok processes_after_restart=2 submissions=20 replays=19 attempts=1`。详见[验证口径和限制](docs/reliable-quiz.md)。
 
-| 方法与路径 | 用途 |
+## HTTP 接口
+
+交互文档在 <http://127.0.0.1:8000/docs>。也可用 `quiz_http_client.py` 在终端访问运行中的服务。
+
+| 路径 | 用途 |
 |---|---|
-| `GET /notes` | 列出可用笔记 |
-| `POST /quiz/generate` | 提交 `filename`，按文件出题 |
-| `POST /quiz/generate-by-topic` | 提交 `topic`，由 Agent 搜索、读取笔记后出题 |
-| `POST /quiz/answer` | 提交题目编号和答案，点评后保存有效练习 |
-| `GET /quiz/latest` | 查看最近一条已保存练习 |
+| GET /health/ready | 检查本地数据库和笔记目录，返回模式，不消耗模型额度 |
+| GET /notes、GET /notes/content?filename=python_dict.md | 列表和预览 |
+| POST /quiz/generate | 按 filename 出题 |
+| POST /quiz/generate-by-topic | 按 topic 出题 |
+| POST /quiz/answer | 提交 quiz_id 和 user_answer，返回反馈与 evidence |
+| GET /quiz/latest | 最近一条 SQLite 练习记录，包含作答和原文依据 |
 
-成功出题且取得唯一笔记来源时，响应包含 `quiz_id`。作答请求格式为：
+题目自生成起 24 小时有效。提交时仅需题号和答案，题干与来源以服务端存档为准。相同答案去除首尾空白后可重试，成功重放返回 `X-Quiz-Replayed: true`。已完成题目改答案返回 409。未找到或过期返回 404。输入为空返回 400，超长输入返回 422，超长笔记返回 413。
 
-```json
-{
-  "quiz_id": "替换为本次出题返回的编号",
-  "user_answer": "你的答案"
-}
-```
+默认数据库为 `practice.sqlite3`，可用 `QUIZ_DB` 指定另一个本地可写路径。数据库含明文作答和引用，单用户共用，绑定回环地址使用。旧版 `quiz_records.json` 保持原样，网页仅展示新库记录。原终端菜单在默认库为空时仍可查看旧记录。旧终端脚本和历史模型评测独立于网页模式，可能调用模型、写入历史 JSON，提交代码前请检查差异。
 
-服务端根据编号取得原题、实际笔记来源和对话，客户端不再提交原题或文件名。未知或失效编号返回 HTTP 404，空答案返回 HTTP 400，缺少必需字段返回 HTTP 422。
+## 原始 Agent 实验
 
-待答题目会话保存在当前服务进程的内存中；服务重启或开发自动重载后，需要重新出题。已完成练习写入 `quiz_records.json`，新记录包含题目编号、来源文件、题目、作答、反馈和时间。
-
-### 模型配置
-
-本机客户端优先读取环境变量 `DEEPSEEK_API_KEY`；未设置时读取源码目录之外的 `D:\Dev\config\private\agent-lab-deepseek.key`，因此已有配置下无需每天重新设置终端。
-
-其他机器可使用自己的 `DEEPSEEK_API_KEY` 环境变量。密钥值不写入源码、文档或评估记录。
-
-当前代码配置：`deepseek-flash`、关闭 thinking、非流式响应、`max_tokens=512`。Agent 调用时启用 JSON 输出模式；`call_model()` 的普通文本模式仍可由其他练习入口使用。
+`tool_call_demo.py` 保留了手写工具循环与多轮对话实验。模型配置以 `model_client.py` 为准，优先读取环境变量，保留原 Windows 本机密钥文件回退。终端输入 `/clear` 清空历史，`exit` 退出。
 
 ## 已实现能力
 
@@ -97,7 +93,7 @@ Set-Location 'D:\Dev\projects\agent-lab'
 | `read_note` | `filename` | `notes` 顶层 UTF-8 文件的正文和文件名 |
 | `search_notes` | `keyword` | 匹配文件名、从 1 开始的行号及该行原文 |
 
-搜索去掉关键词首尾空白，英文字母忽略大小写，每个匹配行返回一条记录。非字符串或空关键词会被拒绝；无匹配正常返回 `count: 0` 和 `matches: []`。
+搜索去掉关键词首尾空白，英文字母忽略大小写，统计全部命中行，最多返回前 20 条上下文片段，同时报告跳过的文件数。非字符串或空关键词会被拒绝；无匹配正常返回 `count: 0` 和 `matches: []`。
 
 `read_note` 对解析后的路径检查父目录，将读取范围限定在 `notes` 顶层。自动列出和搜索的笔记类型为 `.md` 与 `.txt`。
 
@@ -132,11 +128,13 @@ Set-Location 'D:\Dev\projects\agent-lab'
 
 评估脚本另外保存 `agent_result`，保留原始 JSON 与最终展示文本，便于检查程序行为。
 
-## 固定用例评估
+## 历史固定用例评估
+
+以下 5/5 是旧版两篇示例笔记的历史人工审核记录。本次工程回归未调用真实模型，当前模型质量仍待重评。
 
 五条用例定义在 `eval_cases.json`：
 
-| 用例 ID | 验证场景 | 本轮结果 |
+| 用例 ID | 验证场景 | 历史结果 |
 |---|---|---|
 | `read_agent_note` | 指定文件读取与概括 | 通过 |
 | `choose_python_note` | 列出笔记并选择正确文件 | 通过 |
@@ -198,10 +196,11 @@ Set-Location 'D:\Dev\projects\agent-lab'
 | `answer_formatter.py` | 最终文本与实际读取来源的展示 |
 | `history_store.py` | 对话历史 JSON 读写 |
 | `tool_call_demo.py` | Agent 循环与终端入口 |
+| `quiz_engine.py` | 离线填空、模型简答、来源和版本核验 |
 | `quiz_service.py` | 共用的按文件/主题出题与答案点评任务 |
 | `api.py` | HTTP 请求解析、题目会话登记与作答流程 |
-| `quiz_sessions.py` | 当前进程内的题目编号与对话上下文 |
-| `quiz_store.py` | 已完成练习的 JSON 保存与最近记录读取 |
+| `quiz_sessions.py` | 题目有效期、评阅占用与结果重放 |
+| `quiz_store.py` | SQLite 事务、练习记录和 CLI 旧记录回退 |
 | `quiz_http_client.py` | 通过 HTTP 完成文件/主题自测 |
 | `quiz_demo.py` / `quiz_history.py` / `app.py` | 直接调用业务函数的终端练习与历史菜单 |
 | `eval_demo.py` | 独立历史下批量执行固定任务 |
@@ -210,9 +209,3 @@ Set-Location 'D:\Dev\projects\agent-lab'
 | `eval_report.py` | 综合条件汇总与报告保存 |
 
 早期 Python、HTTP、模型调用练习和旧项目对照说明保存在[学习记录归档](docs/learning-history/README-20261026-before-sync.md)。该归档反映同步前的早期进度；当前功能以本 README 和实际代码为准。
-
-## 下一阶段
-
-- 扩充真实学习笔记，在实际复习中改进检索与出题体验。
-- 按使用需要完善题目会话的生命周期与存储。
-- 随资料和会话规模增加，完善上下文长度及历史存储处理。
