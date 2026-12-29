@@ -4,6 +4,12 @@
 
 [工程案例、故障复现与演示脚本](docs/reliable-quiz.md) · [服务入口](api.py) · [验收测试](test_quiz_api.py)
 
+## 用自然语言查笔记
+
+在网页的「笔记库」搜索框输入 `字典如何保存数据` 或 `Python dict`，可查看原文片段和行号。点击结果预览，再选择「用这篇笔记出题」。搜索本身仅在本机运行。主题出题与笔记库共用排序逻辑，终端普通关键词工具保留原有逐行搜索。
+
+[检索过程、逐步算例与面试追问](docs/retrieval.md) · [可复现实验](retrieval_eval.py)
+
 ## 三分钟跑通自测
 
 使用 Python 3.12，在仓库根目录执行。Windows PowerShell 首次安装后，以后可直接双击 `start-offline.cmd`。
@@ -22,7 +28,7 @@ python3.12 -m venv .venv
 QUIZ_MODE=offline .venv/bin/python -m uvicorn api:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-打开 <http://127.0.0.1:8000/>，点击「Python 字典」，生成填空题，输入「键值对」。刷新后继续提交，展开最近练习核对第 2 行。自有笔记放在 `notes/` 顶层，使用 UTF-8，单篇最多 16000 字符。离线填空优先使用正文，按字面核对，英文忽略大小写。按主题时，空格分开的词都需要在同一篇笔记中出现。
+打开 <http://127.0.0.1:8000/>，点击「Python 字典」，生成填空题，输入「键值对」。刷新后继续提交，展开最近练习核对第 2 行。自有笔记放在 `notes/` 顶层，使用 UTF-8，单篇最多 16000 字符。离线填空优先使用正文，按字面核对，英文忽略大小写。按主题时，先检索候选笔记，再从排名靠前且适合出题的笔记中选取正文。
 
 ## 两种运行方式
 
@@ -62,6 +68,7 @@ $env:QUIZ_MODE = 'deepseek'
 | POST /quiz/generate | 按 filename 出题 |
 | POST /quiz/generate-by-topic | 按 topic 出题 |
 | POST /quiz/answer | 提交 quiz_id 和 user_answer，返回反馈与 evidence |
+| GET /notes/search?q=dict | 本地检索，按相关性取前五篇，每篇一个原文片段 |
 | GET /quiz/latest | 最近一条 SQLite 练习记录，包含作答和原文依据 |
 
 题目自生成起 24 小时有效。提交时仅需题号和答案，题干与来源以服务端存档为准。相同答案去除首尾空白后可重试，成功重放返回 `X-Quiz-Replayed: true`。已完成题目改答案返回 409。未找到或过期返回 404。输入为空返回 400，超长输入返回 422，超长笔记返回 413。

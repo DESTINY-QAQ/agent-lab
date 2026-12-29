@@ -10,9 +10,10 @@ from threading import BoundedSemaphore
 import requests
 
 from model_client import call_model
-from note_tools import NoteTooLongError, list_notes, read_note
+from note_tools import NoteTooLongError, read_note
 from quiz_service import generate_question_by_topic
 from quiz_sessions import QuizError, create_quiz_session
+from retrieval import ranked_search, terms
 from tool_call_demo import TopicEvidence
 
 # Per worker, independent of the per-quiz lease. Never queue a paid call indefinitely.
@@ -138,10 +139,12 @@ def cloze(line):
 
 
 def local_question(filename, topic):
-    terms = topic.casefold().split()
+    query_tokens = set(terms(topic))
     candidates = []
     try:
-        names = [filename] if filename else list_notes()["filenames"]
+        names = (
+            [filename] if filename else [hit["filename"] for hit in ranked_search(topic)["matches"]]
+        )
     except ValueError as exc:
         raise QuizError(503, "library", "请检查本地笔记目录。") from exc
     for name in names:
@@ -152,16 +155,16 @@ def local_question(filename, topic):
                 raise
             continue
         lines = note["content"].splitlines()
-        if not all(term in note["content"].casefold() for term in terms):
-            continue
         for number, line in enumerate(lines, 1):
             if number == 1 and len(lines) > 1 and not re.search(r"[。.？！?!]", line):
                 continue
             if 8 <= len(line.strip()) <= 180 and not line.lstrip().startswith(("#", "```")):
                 gap, key = cloze(line)
                 if key.strip() and key not in gap:
-                    score = (sum(t in line.casefold() for t in terms), int("。" in line))
+                    score = (len(query_tokens.intersection(terms(line))), int("。" in line))
                     candidates.append((score, note, number, gap))
+        if candidates:
+            break
     if not candidates:
         return insufficient()
     best = max(item[0] for item in candidates)

@@ -18,6 +18,7 @@ import quiz_store as store
 from note_tools import list_notes
 from quiz_engine import generate, grade, note_for
 from quiz_sessions import QuizError
+from retrieval import ranked_search
 
 WEB = Path(__file__).with_name("web")
 logger = logging.getLogger("uvicorn.error")
@@ -107,6 +108,17 @@ def ready():
 def get_notes():
     try:
         return {**list_notes(), "mode": app.state.mode}
+    except ValueError as exc:
+        raise QuizError(503, "library", "请检查本地笔记目录。") from exc
+
+
+@app.get("/notes/search")
+def search(q: str):
+    term = required(q)
+    if len(term) > 120:
+        raise QuizError(422, "too_long", "搜索词不能超过 120 个字符")
+    try:
+        return ranked_search(term)
     except ValueError as exc:
         raise QuizError(503, "library", "请检查本地笔记目录。") from exc
 

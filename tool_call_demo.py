@@ -7,6 +7,7 @@ from answer_formatter import format_final_answer
 from history_store import load_history, save_history
 from model_client import call_model
 from note_tools import NoteNotFoundError
+from retrieval import ranked_search
 from tool_definitions import TOOLS
 from tool_executor import execute_tool
 
@@ -71,11 +72,14 @@ class TopicEvidence:
             params = json.loads(args)
             if not isinstance(params, dict) or params.get("filename") not in self.candidates:
                 raise ValueError("只能读取搜索命中的文件")
-        result = execute_tool(name, args)
-        if name == "search_notes":
-            self.candidates = {hit["filename"] for hit in result["matches"]}
-        else:
+            result = execute_tool(name, args)
             self.note = result
+        else:
+            params = json.loads(args)
+            if not isinstance(params, dict) or set(params) != {"keyword"}:
+                raise ValueError("搜索仅接受 keyword")
+            result = ranked_search(params["keyword"])
+            self.candidates = {hit["filename"] for hit in result["matches"]}
         return result
 
 

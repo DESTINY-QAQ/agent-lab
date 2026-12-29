@@ -248,3 +248,12 @@ dialog::backdrop { background: #28292360; }
   margin-top: 12px; padding: 8px 12px; border-left: 3px solid #87936f;
   background: #ffffff80; color: #424c37; overflow-wrap: anywhere;
 }
+
+#note-query {
+  width: 100%; min-width: 0; margin: 0 0 12px; padding: 9px 11px;
+  color: var(--ink); border: 1px solid var(--line); border-radius: 9px; background: #fff;
+}
+.note-excerpt {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--muted);
+}

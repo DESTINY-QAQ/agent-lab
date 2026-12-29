@@ -15,4 +15,5 @@ jobs:
       - run: python -m pip check
       - run: python -m unittest discover -v
       - run: python verify_restart.py
+      - run: python retrieval_eval.py
       - run: node --check web/assets/app.js

@@ -82,7 +82,7 @@ function createText(tag, text, className) {
   return element;
 }
 
-function createNoteItem(name) {
+function createNoteItem(name, hit = null) {
   const item = document.createElement("li");
   const button = createText("button", "", "note-link");
   button.type = "button";
@@ -91,7 +91,9 @@ function createNoteItem(name) {
   glyph.append(createText("span", "", "icon icon-file"));
   const arrow = createText("span", "↗", "note-arrow");
   arrow.setAttribute("aria-hidden", "true");
-  button.append(glyph, createText("span", name, "note-name"), arrow);
+  const label = createText("span", name, "note-name");
+  if (hit) label.append(createText("span", `第 ${hit.line_number} 行 · ${hit.content}`, "note-excerpt"));
+  button.append(glyph, label, arrow);
   button.addEventListener("click", () => openNote(name));
   item.append(button);
   return item;
@@ -102,7 +104,7 @@ function renderNotes() {
   const options = filenames.map((name) => new Option(name, name));
   filename.replaceChildren(...options);
   if (filenames.includes(priorSelection)) filename.value = priorSelection;
-  byId("note-list").replaceChildren(...filenames.map(createNoteItem));
+  byId("note-list").replaceChildren(...filenames.map(name => createNoteItem(name)));
   byId("note-count").textContent = `${filenames.length} 篇`;
   setStatus("library-status", filenames.length === 0 ? "笔记库暂无笔记。请把 Markdown 或 TXT 文件放入 notes 文件夹。" : "");
 
@@ -124,6 +126,39 @@ function renderNotes() {
   syncControls();
 }
 
+const query = byId("note-query");
+let searchTimer;
+let searchVersion = 0;
+query.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  const version = ++searchVersion;
+  const value = query.value.trim();
+  if (!value) {
+    renderNotes();
+    return;
+  }
+  byId("note-list").replaceChildren();
+  byId("note-count").textContent = "…";
+  setStatus("library-status", "正在检索本地笔记…");
+  searchTimer = setTimeout(async () => {
+    try {
+      const data = await request(`/notes/search?${new URLSearchParams({ q: value })}`);
+      if (version !== searchVersion) return;
+      byId("note-count").textContent = `${data.count} 篇`;
+      byId("note-list").replaceChildren(...data.matches.map(hit => createNoteItem(hit.filename, hit)));
+      const hints = [];
+      if (!data.count) hints.push("没有匹配的笔记，请尝试更短的关键词。");
+      if (data.truncated) hints.push("仅展示最相关的 5 篇。");
+      if (data.skipped) hints.push(`${data.skipped} 篇超长或不可读，已跳过。`);
+      setStatus("library-status", hints.join(" "));
+    } catch (error) {
+      if (version !== searchVersion) return;
+      byId("note-count").textContent = "—";
+      setStatus("library-status", error.message);
+    }
+  }, 220);
+});
+
 async function loadNotes() {
   const retry = byId("reload-notes");
   retry.hidden = true;
@@ -131,6 +166,7 @@ async function loadNotes() {
   try {
     const data = await request("/notes");
     filenames = data.filenames;
+    query.disabled = false;
     const offline = data.mode === "offline";
     byId("mode-label").textContent = offline
       ? "离线填空 · 按原文核对，不调用模型"
